@@ -1,5 +1,5 @@
 import os
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from fastapi import FastAPI, Depends, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -17,8 +17,10 @@ Base.metadata.create_all(bind=engine)
 with engine.begin() as connection:
     try:
         connection.execute(text("ALTER TABLE audit_records ADD COLUMN transcript TEXT"))
-    except Exception:
-        pass  # column already exists
+    except OperationalError as e:
+        if "duplicate column" not in str(e).lower():
+            raise  # re-raise genuine schema errors
+        # column already exists — safe to ignore
     connection.execute(text(
         "CREATE UNIQUE INDEX IF NOT EXISTS "
         "uq_audit_records_call_id ON audit_records (call_id)"
