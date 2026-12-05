@@ -1,3 +1,4 @@
+import os
 from sqlalchemy.exc import IntegrityError
 from fastapi import FastAPI, Depends, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -29,9 +30,25 @@ app = FastAPI(
     version="1.0.0"
 )
 
+# Allow origins can be overridden via environment variable for production deployments.
+# Wildcard ("*") cannot be combined with allow_credentials=True in browsers, so we
+# use explicit origins. The default covers local Vite dev (5173) and nginx (80/8080).
+_default_origins = [
+    "http://localhost:5173",
+    "http://localhost:80",
+    "http://localhost:8080",
+    "http://localhost",
+]
+_allowed_origins_env = os.environ.get("ALLOWED_ORIGINS", "")
+allowed_origins = (
+    [o.strip() for o in _allowed_origins_env.split(",") if o.strip()]
+    if _allowed_origins_env
+    else _default_origins
+)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
