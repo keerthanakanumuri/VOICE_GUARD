@@ -2,7 +2,6 @@ import os
 from sqlalchemy.exc import IntegrityError, OperationalError
 from fastapi import FastAPI, Depends, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from sqlalchemy import text, func
 
@@ -10,6 +9,9 @@ from src.safety_engine.analyzer import analyze_call
 from src.audit.logger import create_audit_record
 from src.audit.database import engine, SessionLocal, Base
 from src.audit.models import AuditRecord
+from src.schemas import (
+    AnalyzeRequest, AnalyzeResponse, AuditRecordOut, MetricsResponse
+)
 
 Base.metadata.create_all(bind=engine)
 
@@ -56,10 +58,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-class CallRequest(BaseModel):
-    call_id: str
-    transcript: str
-
 def get_db():
     db = SessionLocal()
     try:
@@ -67,7 +65,7 @@ def get_db():
     finally:
         db.close()
 
-@app.get("/")
+@app.get("/", include_in_schema=True)
 def home():
     return {"project": "VoiceGuard", "status": "running", "version": "1.0.0"}
 
@@ -75,8 +73,8 @@ def home():
 def health():
     return {"status": "healthy"}
 
-@app.post("/analyze")
-def analyze(request: CallRequest, db: Session = Depends(get_db)):
+@app.post("/analyze", response_model=AnalyzeResponse)
+def analyze(request: AnalyzeRequest, db: Session = Depends(get_db)):
     result = analyze_call(request.transcript)
     audit_record = create_audit_record(request.call_id, result, transcript=request.transcript)
 
@@ -107,7 +105,7 @@ def analyze(request: CallRequest, db: Session = Depends(get_db)):
     }
 
 @app.get("/audit")
-def get_audit_records(
+def get_audit_records(  # returns {total_count, records} — not directly modelled by AuditRecordOut
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db)
@@ -136,7 +134,7 @@ def get_audit_records(
         ]
     }
 
-@app.get("/audit/{call_id}")
+@app.get("/audit/{call_id}", response_model=AuditRecordOut)
 def get_audit_record_by_call_id(call_id: str, db: Session = Depends(get_db)):
     record = db.query(AuditRecord).filter(AuditRecord.call_id == call_id).first()
     if not record:
@@ -151,7 +149,7 @@ def get_audit_record_by_call_id(call_id: str, db: Session = Depends(get_db)):
         "transcript": record.transcript
     }
 
-@app.get("/metrics")
+@app.get("/metrics", response_model=MetricsResponse)
 def get_metrics(db: Session = Depends(get_db)):
     records = db.query(AuditRecord).all()
     total = len(records)

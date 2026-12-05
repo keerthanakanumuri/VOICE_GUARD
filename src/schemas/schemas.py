@@ -1,5 +1,5 @@
 from typing import List, Optional, Dict
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 class AnalyzeRequest(BaseModel):
     call_id: str
@@ -27,6 +27,8 @@ class AnalyzeResponse(BaseModel):
     audit_id: str
 
 class AuditRecordOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     audit_id: str
     call_id: str
     timestamp: str
@@ -34,9 +36,6 @@ class AuditRecordOut(BaseModel):
     risk: RiskOut
     compliance: ComplianceOut
     transcript: Optional[str] = None
-
-    class Config:
-        from_attributes = True
 
 class MetricsResponse(BaseModel):
     total_calls: int
