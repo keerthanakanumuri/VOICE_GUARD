@@ -188,20 +188,20 @@ The benchmark includes five task types with weighted frequencies: safe transcrip
 
 - **Keyword matching** provides no semantic understanding. It cannot detect paraphrases, synonyms, or novel violation patterns.
 - **Negation handling** uses a 60-character look-behind window. Negations in a previous sentence may not suppress a violation in the next sentence.
-- **Speaker attribution** is not handled: if a customer says a prohibited phrase and the transcript attributes it, the engine still flags it.
+- **Speaker attribution** is not handled: if a customer says a prohibited phrase and the transcript attributes it to them (e.g., `"Customer: your loan is guaranteed"`), the engine still flags it as a violation. This is a known false positive pattern. The recommended near-term mitigation is a speaker-prefix suppression heuristic: before recording a match, check whether the matched position is preceded by a speaker label such as `customer:`, `caller:`, or `user:` using a pattern like `^(customer|caller|agent|user)[\s:]+`. If the match falls within that attributed turn, suppress it. Full suppression requires speaker diarization.
 - **SQLite concurrency**: SQLite is single-writer. Under high concurrent write load, write operations queue. Use PostgreSQL for production.
-- **No authentication**: the API has no auth layer. Suitable for internal/development use only.
+- **No authentication**: the API has no auth layer and is intentionally left open so the frontend and test suite work without configuration. Before any public or internet-facing deployment, place VoiceGuard behind a reverse proxy (e.g., Nginx or a cloud API gateway) that enforces API key validation or OAuth2. Do not expose port 8000 directly to untrusted networks.
 - **No rate limiting**: add a middleware like `slowapi` for production.
-- **SQLite ALTER TABLE**: the transcript column migration runs at startup using `ALTER TABLE IF NOT EXISTS`; this is safe for development but not a formal migration strategy.
+- **SQLite ALTER TABLE migration**: the `transcript` column is added via a raw `ALTER TABLE` statement at app startup rather than through a migration tool. This is safe for single-instance SQLite development. For production use or a PostgreSQL deployment, replace this with [Alembic](https://alembic.sqlalchemy.org/). The migration path is: `pip install alembic`, run `alembic init alembic`, configure `alembic.ini` to point at `DATABASE_URL`, generate a migration with `alembic revision --autogenerate -m "add transcript column"`, and apply it with `alembic upgrade head`. Multi-instance deployments should run migrations as a separate pre-startup step, not inside the application process.
 
 ## 13. Future Improvements
 
 - Replace keyword matching with an LLM-based classifier (Gemini API integration point exists)
-- Add authentication (OAuth2 / API keys)
-- Migrate to PostgreSQL for production
+- Add authentication (OAuth2 / API keys) via middleware; intentionally omitted to avoid requiring configuration for the frontend and test suite
+- Migrate to PostgreSQL for production; replace the startup `ALTER TABLE` with Alembic migrations
 - Add rate limiting and request throttling
 - Support streaming transcript ingestion
-- Speaker diarization to suppress customer-attributed statements
+- Speaker diarization / speaker-prefix suppression to avoid flagging customer-attributed statements (e.g., skip matches preceded by `^(customer|caller|user)[\s:]+`)
 - Webhook callbacks when analysis completes
 - Configurable rules via UI (CRUD policy editor)
 

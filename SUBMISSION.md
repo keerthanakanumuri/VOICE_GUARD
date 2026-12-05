@@ -40,7 +40,7 @@ Duplicate call prevention is enforced at the database level using a unique index
 
 - **Negated violations:** "Your loan is not guaranteed approval" does not trigger POL001.
 - **Misspellings:** "guarenteed" does not match; keyword matching is intentionally exact. This is a documented limitation.
-- **Speaker attribution:** "Customer said: your loan is guaranteed" currently triggers POL001. The engine has no speaker diarization; this is a known false positive pattern.
+- **Speaker attribution:** "Customer said: your loan is guaranteed" currently triggers POL001. The engine has no speaker diarization; this is a known false positive pattern. The recommended near-term mitigation is a speaker-prefix suppression heuristic: before recording a match, test whether it is preceded by a speaker label (`customer:`, `caller:`, `agent:`, `user:`) using a regex like `re.match(r'(customer|caller|agent|user)[\s:]+', text[label_start:match_start], re.IGNORECASE)`. If the match falls within that attributed turn, suppress it. The existing test `test_speaker_attribution_matches_keyword` documents the current behavior and is intentionally left in place until full speaker diarization is implemented.
 - **Case insensitivity:** All matching runs on a lowercased copy of the transcript.
 - **Empty/null inputs:** The engine returns an empty violation list for missing, null, or non-string transcripts.
 - **Score capping:** Multiple critical violations cannot push the score above 100.
@@ -56,6 +56,10 @@ Actual throughput numbers depend on the host machine. The SQLite backend is the 
 ## 8. Trade-offs and Scalability
 
 SQLite was chosen for zero-configuration local development. The SQLAlchemy layer is fully PostgreSQL-compatible; migrating requires only changing `DATABASE_URL`. The keyword engine is deterministic and fast but cannot generalize to paraphrased violations. An LLM integration point (Gemini API) exists in the architecture for a future semantic classification layer.
+
+**API authentication** is intentionally omitted so the React frontend and test suite work without any configuration. Before any public or internet-facing deployment, the API must be protected: place VoiceGuard behind a reverse proxy (Nginx, an API gateway, or a cloud load balancer) that enforces API key validation or OAuth2 bearer tokens. Do not expose port 8000 directly to untrusted networks.
+
+**Database migrations:** The `transcript` column is currently added at startup via a raw `ALTER TABLE` statement. This is acceptable for single-instance SQLite development but will not handle rollbacks, multi-instance deployments, or the PostgreSQL upgrade path. The recommended production migration path uses [Alembic](https://alembic.sqlalchemy.org/): install it (`pip install alembic`), initialise (`alembic init alembic`), point `alembic.ini` at `DATABASE_URL`, generate a migration (`alembic revision --autogenerate -m "add transcript column"`), and apply it as a pre-startup step (`alembic upgrade head`) rather than inside the application process.
 
 ## 9. AI Assistance Audit Log
 
