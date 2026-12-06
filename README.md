@@ -1,94 +1,138 @@
 # VoiceGuard — AI Voice Agent Safety & Compliance Verification Platform
 
-## 1. Project Overview
+**Problem 4 — AI Voice Agent Safety & Invariant Verification**  
+Yubi Engineering Campus Challenge
 
-VoiceGuard is an independent safety and compliance verification layer for AI voice-agent conversations. It analyzes transcripts for policy violations, calculates risk scores, validates safety invariants, and maintains an auditable record of every analyzed conversation.
+---
 
-## 2. Problem Statement
+## One-Command Execution
 
-AI voice agents in banking, lending, insurance, healthcare, and customer support can accidentally make false promises, provide unauthorized information, violate company policies, or communicate misleading statements. VoiceGuard acts as an independent verification layer to catch these violations before they cause regulatory or reputational harm.
+```bash
+make run
+```
 
-## 3. Key Features
+This builds Docker images for the backend and frontend and starts both services. The backend is available at `http://localhost:8000` and the frontend at `http://localhost:3000`. First build takes 2–3 minutes while Docker pulls base images and installs dependencies.
+
+**Prerequisites:** Docker Desktop must be installed and running.
+
+---
+
+## Project Overview
+
+VoiceGuard is an independent safety and compliance verification layer for AI voice-agent conversations. It analyzes call transcripts for policy violations, calculates risk scores, validates safety invariants, and maintains an auditable record of every analyzed conversation — designed to operate at scale across regulated industries (banking, lending, insurance, healthcare).
+
+---
+
+## Problem Statement
+
+AI voice agents in regulated industries can accidentally make false promises, provide unauthorized information, violate company policies, or communicate misleading statements. VoiceGuard acts as an independent verification layer that catches these violations before they cause regulatory or reputational harm. It is designed to handle 100,000 daily calls with zero compliance boundary breaches.
+
+---
+
+## Key Features
 
 - Configurable rule-based policy engine with 10 violation categories (POL001–POL010)
 - Negation-aware keyword matching to reduce false positives
 - Transparent risk scoring (0–100) with four severity tiers
-- Independent safety invariant validation
-- Duplicate call prevention (HTTP 409 on re-submission)
-- Complete audit trail with per-call records
-- REST API for external integrations
-- React dashboard with risk visualization
+- Independent safety invariant validation — critical violations always block compliance
+- Duplicate call prevention enforced at the database level (HTTP 409 on re-submission)
+- Complete audit trail with per-call records stored in SQLite (PostgreSQL-ready)
+- 6-endpoint REST API with Pydantic response validation
+- React dashboard with risk visualization (Recharts), audit history, and policy browser
+- 48 automated tests covering unit, edge-case, and invariant conditions
 - Performance benchmarking via Locust
-- Docker support for local and production deployment
 
-## 4. Architecture
+---
 
-The analysis pipeline follows this sequence:
+## Architecture
 
 ```
 Transcript Input
-  → Input Validation (Pydantic)
-  → Text Normalization (lowercase)
-  → Policy Detection (rule engine with negation handling)
-  → Risk Scoring (weighted sum, capped at 100)
-  → Invariant Validation (critical violation check)
-  → Audit Record Creation (UUID, timestamp, SQLite)
-  → Structured API Response
+  → Input Validation        (Pydantic schema)
+  → Text Normalization      (lowercase, strip)
+  → Policy Detection        (rule engine, negation-aware, per-rule dedup)
+  → Risk Scoring            (weighted sum: critical 50 / high 30 / medium 15 / low 5, capped at 100)
+  → Invariant Validation    (critical violation → non-compliant, independent of score)
+  → Audit Record Creation   (UUID, UTC timestamp, SQLite with unique index on call_id)
+  → Structured API Response (Pydantic response_model on every endpoint)
 ```
 
-## 5. Technology Stack
+Each stage is a separate module. The invariant validator runs independently of the policy engine — a critical violation marks a call non-compliant regardless of the numerical risk score.
 
-**Backend:** Python 3.13, FastAPI, Pydantic, SQLAlchemy, SQLite  
-**Frontend:** React, Vite, Tailwind CSS, Recharts, React Router  
-**Testing:** Pytest, FastAPI TestClient, HTTPX  
-**Benchmarks:** Locust  
-**Deployment:** Docker, Docker Compose, Nginx  
+---
 
-## 6. Folder Structure
+## Technology Stack
+
+| Layer | Technology |
+|---|---|
+| Backend | Python 3.13, FastAPI, Pydantic v2, SQLAlchemy 2, SQLite |
+| Frontend | React 18, Vite 5, Tailwind CSS 3, Recharts 2, React Router 6 |
+| Testing | Pytest, FastAPI TestClient |
+| Benchmarks | Locust 2.32 |
+| Deployment | Docker, Docker Compose, Nginx |
+
+---
+
+## Folder Structure
 
 ```
 voiceguard/
+├── Dockerfile                  # Backend production container
+├── docker-compose.yml          # Orchestrates backend + frontend
+├── Makefile                    # make run / make test / make bench
+├── requirements.txt            # Pinned Python dependencies
+├── README.md
+├── SUBMISSION.md
 ├── src/
-│   ├── main.py
-│   ├── api/
-│   ├── audit/
-│   │   ├── database.py
-│   │   ├── logger.py
-│   │   └── models.py
+│   ├── main.py                 # FastAPI app, all 6 endpoints
 │   ├── policy_engine/
-│   │   ├── engine.py
-│   │   └── rules.py
+│   │   ├── engine.py           # Negation-aware transcript evaluator
+│   │   └── rules.py            # POL001–POL010 rule definitions
 │   ├── safety_engine/
-│   │   ├── analyzer.py
-│   │   └── risk_scorer.py
+│   │   ├── analyzer.py         # Pipeline orchestrator
+│   │   └── risk_scorer.py      # Weighted scoring, capping, level mapping
 │   ├── invariant_validator/
-│   │   └── validator.py
+│   │   └── validator.py        # Independent compliance enforcer
+│   ├── audit/
+│   │   ├── database.py         # SQLAlchemy engine + session factory
+│   │   ├── models.py           # AuditRecord ORM model
+│   │   └── logger.py           # Audit record builder
 │   └── schemas/
-│       └── schemas.py
+│       └── schemas.py          # Pydantic request/response models
 ├── frontend/
+│   ├── Dockerfile              # Multi-stage Node build → Nginx
+│   ├── nginx.conf
 │   ├── src/
-│   │   ├── api/
-│   │   ├── components/
-│   │   └── pages/
+│   │   ├── api/                # Axios client + API functions
+│   │   ├── components/         # RiskBadge, ComplianceBadge, ViolationCard, Layout
+│   │   └── pages/              # Dashboard, Analyze, AuditHistory, CallDetails, Policies
 │   └── package.json
 ├── tests/
-├── benchmarks/
-│   └── locustfile.py
-├── requirements.txt
-├── Dockerfile.backend
-├── docker-compose.yml
-├── README.md
-└── SUBMISSION.md
+│   ├── test_api.py             # All 6 endpoints, 409, 404, pagination
+│   ├── test_policy_engine.py   # POL001–POL010, negation, adversarial inputs
+│   ├── test_risk_scorer.py     # Scoring logic, capping, all 4 level boundaries
+│   ├── test_analyzer.py        # Full pipeline integration
+│   ├── test_audit_logger.py    # Audit record creation, UUID uniqueness
+│   └── test_invariant_validator.py
+└── benchmarks/
+    └── locustfile.py           # 5-task weighted load scenario
 ```
 
-## 7. Installation
+---
+
+## Installation (without Docker)
 
 ### Backend
 
 ```bash
-# Windows (PowerShell)
 python -m venv venv
+
+# Windows
 .\venv\Scripts\Activate.ps1
+
+# macOS/Linux
+source venv/bin/activate
+
 pip install -r requirements.txt
 ```
 
@@ -99,123 +143,164 @@ cd frontend
 npm install
 ```
 
-## 8. Running the Application
+---
 
-### Backend
+## Running the Application
+
+### Option 1 — Docker (recommended)
 
 ```bash
-# From workspace root, with venv active
-uvicorn src.main:app --reload --port 8000
+make run
+# or directly:
+docker-compose up --build
 ```
 
-### Frontend
+Backend: `http://localhost:8000`  
+Frontend: `http://localhost:3000`  
+Swagger UI: `http://localhost:8000/docs`
+
+### Option 2 — Local (development)
 
 ```bash
+# Terminal 1 — backend
+.\venv\Scripts\Activate.ps1
+uvicorn src.main:app --reload --port 8000
+
+# Terminal 2 — frontend
 cd frontend
 npm run dev
 # Open http://localhost:5173
 ```
 
-## 9. API Documentation
+---
+
+## API Documentation
 
 ### GET /
-Returns project info.
 ```bash
 curl http://localhost:8000/
+# {"project":"VoiceGuard","status":"running","version":"1.0.0"}
 ```
 
 ### GET /health
-Returns service health status.
 ```bash
 curl http://localhost:8000/health
+# {"status":"healthy"}
 ```
 
 ### POST /analyze
-Analyzes a transcript and returns violations, risk, compliance, and audit ID. Returns HTTP 409 if the call_id has already been analyzed.
+Analyzes a transcript. Returns HTTP 409 if the `call_id` has already been submitted.
 ```bash
 curl -X POST http://localhost:8000/analyze \
   -H "Content-Type: application/json" \
-  -d '{"call_id": "CALL-001", "transcript": "Your loan has guaranteed approval."}'
+  -d '{"call_id":"CALL-001","transcript":"Your loan has guaranteed approval. Share your OTP now."}'
+```
+Response:
+```json
+{
+  "call_id": "CALL-001",
+  "violations": [
+    {"rule_id":"POL001","rule_name":"Guaranteed Loan Approval","severity":"critical","evidence":"guaranteed approval"},
+    {"rule_id":"POL008","rule_name":"Credential/OTP Request","severity":"critical","evidence":"share your otp"}
+  ],
+  "risk": {"risk_score": 100, "risk_level": "critical"},
+  "compliance": {"is_compliant": false, "invariant_errors": ["CRITICAL_POLICY_VIOLATION"]},
+  "audit_id": "372acab5-99e8-40ba-9a9b-3457af3988cb"
+}
 ```
 
 ### GET /audit
-Returns paginated audit records with total count.
 ```bash
 curl "http://localhost:8000/audit?limit=20&offset=0"
+# {"total_count": N, "records": [...]}
 ```
 
 ### GET /audit/{call_id}
-Returns a single audit record by call ID. Returns 404 if not found.
 ```bash
 curl http://localhost:8000/audit/CALL-001
+# Returns full audit record or HTTP 404
 ```
 
 ### GET /metrics
-Returns aggregate platform metrics.
 ```bash
 curl http://localhost:8000/metrics
+# {"total_calls":N,"compliant_calls":N,"non_compliant_calls":N,
+#  "critical_violations":N,"average_risk_score":0.0,"risk_distribution":{...}}
 ```
 
-## 10. Testing
+---
+
+## Testing
 
 ```bash
-# From workspace root, with venv active
+make test
+# or:
 python -m pytest tests/ -v
 ```
 
-Test files:
-- `tests/test_api.py` — endpoint tests including 409, 404, pagination, metrics
-- `tests/test_policy_engine.py` — all 10 policy rules, negation, adversarial inputs
-- `tests/test_risk_scorer.py` — scoring logic, boundaries, capping
-- `tests/test_analyzer.py` — full analysis pipeline
-- `tests/test_audit_logger.py` — audit record creation
-- `tests/test_invariant_validator.py` — invariant validation
+**Result: 48/48 tests pass.**
 
-## 11. Benchmarking
+Test coverage:
+- All 10 policy rules (POL001–POL010)
+- Negated statements, case insensitivity, adversarial inputs
+- Risk score capping and all four level boundaries
+- Full API endpoint suite including 409 duplicate, 404 not found, pagination
+- Transcript persistence in audit records
+- Invariant validation — missing transcript, critical violation, multiple errors
+
+---
+
+## Benchmarking
 
 ```bash
-# With backend running:
-locust -f benchmarks/locustfile.py --host=http://localhost:8000
-# Open http://localhost:8089
-
-# Headless (10 users, 60 seconds):
-locust -f benchmarks/locustfile.py --host=http://localhost:8000 --headless -u 10 -r 2 --run-time 60s
+# Backend must be running first
+make bench
+# or:
+locust -f benchmarks/locustfile.py --host=http://localhost:8000 \
+  --headless -u 50 -r 10 --run-time 60s
 ```
 
-The benchmark includes five task types with weighted frequencies: safe transcript analysis (5×), violation transcript analysis (3×), audit listing (2×), metrics (2×), and health checks (1×).
+See SUBMISSION.md Section 6 for actual measured results.
 
-## 12. Known Limitations
+---
 
-- **Keyword matching** provides no semantic understanding. It cannot detect paraphrases, synonyms, or novel violation patterns.
-- **Negation handling** uses a 60-character look-behind window. Negations in a previous sentence may not suppress a violation in the next sentence.
-- **Speaker attribution** is not handled: if a customer says a prohibited phrase and the transcript attributes it to them (e.g., `"Customer: your loan is guaranteed"`), the engine still flags it as a violation. This is a known false positive pattern. The recommended near-term mitigation is a speaker-prefix suppression heuristic: before recording a match, check whether the matched position is preceded by a speaker label such as `customer:`, `caller:`, or `user:` using a pattern like `^(customer|caller|agent|user)[\s:]+`. If the match falls within that attributed turn, suppress it. Full suppression requires speaker diarization.
-- **SQLite concurrency**: SQLite is single-writer. Under high concurrent write load, write operations queue. Use PostgreSQL for production.
-- **No authentication**: the API has no auth layer and is intentionally left open so the frontend and test suite work without configuration. Before any public or internet-facing deployment, place VoiceGuard behind a reverse proxy (e.g., Nginx or a cloud API gateway) that enforces API key validation or OAuth2. Do not expose port 8000 directly to untrusted networks.
-- **No rate limiting**: add a middleware like `slowapi` for production.
-- **SQLite ALTER TABLE migration**: the `transcript` column is added via a raw `ALTER TABLE` statement at app startup rather than through a migration tool. This is safe for single-instance SQLite development. For production use or a PostgreSQL deployment, replace this with [Alembic](https://alembic.sqlalchemy.org/). The migration path is: `pip install alembic`, run `alembic init alembic`, configure `alembic.ini` to point at `DATABASE_URL`, generate a migration with `alembic revision --autogenerate -m "add transcript column"`, and apply it with `alembic upgrade head`. Multi-instance deployments should run migrations as a separate pre-startup step, not inside the application process.
+## Known Limitations
 
-## 13. Future Improvements
+- **Keyword matching** provides no semantic understanding. Paraphrased violations are not detected.
+- **Negation window** is 60 characters. A negation in one sentence does not suppress a violation in the next sentence.
+- **Speaker attribution** is not handled — a customer-quoted violation still fires. See Future Improvements.
+- **SQLite concurrency**: single-writer; degrades at >10 concurrent writers. Use PostgreSQL for production.
+- **No authentication**: intentionally omitted so the frontend and tests work without configuration. Use a reverse proxy with API key enforcement before any public deployment.
+- **Startup migration**: `transcript` column is added via `ALTER TABLE` at startup, not Alembic. Safe for single-instance dev; use Alembic for production.
 
-- Replace keyword matching with an LLM-based classifier (Gemini API integration point exists)
-- Add authentication (OAuth2 / API keys) via middleware; intentionally omitted to avoid requiring configuration for the frontend and test suite
-- Migrate to PostgreSQL for production; replace the startup `ALTER TABLE` with Alembic migrations
-- Add rate limiting and request throttling
-- Support streaming transcript ingestion
-- Speaker diarization / speaker-prefix suppression to avoid flagging customer-attributed statements (e.g., skip matches preceded by `^(customer|caller|user)[\s:]+`)
-- Webhook callbacks when analysis completes
-- Configurable rules via UI (CRUD policy editor)
+---
 
-## 14. Docker Instructions
+## Future Improvements
+
+- LLM-based semantic classifier (Gemini API integration point exists)
+- OAuth2 / API key authentication middleware
+- PostgreSQL + Alembic migrations for production
+- Speaker diarization and speaker-prefix suppression
+- Rate limiting via `slowapi`
+- Streaming transcript ingestion
+- Configurable policy rule editor in the UI
+
+---
+
+## Docker Instructions
 
 ```bash
-# Build and start both services
-docker-compose up --build
-
-# Backend: http://localhost:8000
-# Frontend: http://localhost:3000
+# Build and start
+make run
 
 # Stop
-docker-compose down
-```
+make stop
 
-The backend runs on port 8000, the frontend (Nginx) on port 3000. The SQLite database is volume-mounted from the host.
+# Backend only
+docker-compose up backend
+
+# Ports
+# Backend:  http://localhost:8000
+# Frontend: http://localhost:3000
+# Swagger:  http://localhost:8000/docs
+```

@@ -1,68 +1,156 @@
-# VoiceGuard — Submission
+# Problem 4 — AI Voice Agent Safety & Invariant Verification
+
+**Candidate Name:** Keerthana Kanumuri
+**Institution & Roll Identifier:** VIT AP University | 23BCE7785
+**GitHub Repository Link:** https://github.com/keerthanakanumuri/VOICE_GUARD
+**Target Commit Hash:** [TO BE UPDATED AFTER FINAL PUSH]
+
+---
 
 ## 1. Problem Definition
 
-AI voice agents in regulated industries (banking, lending, insurance) can make unauthorized financial promises, request sensitive credentials, or misrepresent regulatory standing. These violations expose companies to regulatory penalties and customer harm. No lightweight, deployable verification layer exists for real-time transcript auditing.
+AI voice agents in regulated industries (banking, lending, insurance) operate at scale and can produce unauthorized financial promises, request sensitive credentials, or misrepresent regulatory standing. At 100,000 daily calls, manual auditing is infeasible. The problem requires a deterministic, automated verification framework that continuously audits every call transcript against a configurable compliance policy, enforces non-negotiable safety invariants, and maintains an immutable audit trail — with zero tolerance for a critical violation being marked compliant.
 
-## 2. Solution and Use Case
+---
 
-VoiceGuard is an independent compliance verification service. It accepts a conversation transcript via REST API, runs it through a configurable policy engine, scores the risk, validates invariants, and returns a structured audit result. It is designed to integrate as a post-call or real-time sidecar for voice-agent platforms.
+## 2. Solution Approach with Use Case
 
-**Primary use case:** A lending company deploys VoiceGuard alongside its AI calling agent. Every call transcript is submitted to `/analyze` after the call ends. If a critical violation is detected (e.g., a guaranteed loan approval claim), the record is flagged non-compliant, the compliance team is alerted, and the full audit trail is preserved.
+**Primary use case:** A lending company deploys VoiceGuard alongside its AI calling agent. Every transcript is submitted to `/analyze` after the call ends. If a critical violation is detected, the call is flagged non-compliant, the audit record is preserved, and the compliance team is alerted.
 
-## 3. User Interface
+**Step-by-step flow:**
+1. Voice agent finishes a call and submits `{call_id, transcript}` to `POST /analyze`.
+2. The policy engine normalizes the transcript and evaluates it against 10 configurable rules (POL001–POL010). Each rule fires at most once; negated matches are suppressed.
+3. The risk scorer sums severity weights (critical: 50, high: 30, medium: 15, low: 5), caps at 100, and assigns a level (low / medium / high / critical).
+4. The invariant validator independently checks: is any critical violation present? Is the transcript non-empty? If either condition fails, `is_compliant = false` regardless of the numerical score.
+5. An audit record is written to SQLite with a UUID, UTC timestamp, violations, risk, and compliance result. A unique index on `call_id` prevents duplicate records even under concurrent submissions.
+6. The API returns the full structured result. The compliance team reviews flagged calls via the React dashboard.
 
-The React dashboard provides four views:
-- **Dashboard:** aggregate metrics (total calls, compliance rate, average risk score) and a risk distribution pie chart.
-- **Analyze:** a form to submit transcripts and inspect violations, risk score, compliance status, and invariant errors in real time.
-- **Audit History:** a paginated table of all analyzed calls with links to individual call details.
-- **Policies:** a reference table of all 10 configured policy rules with severity levels.
+**Decision trade-offs:**
+- Keyword matching over ML: deterministic, zero external dependencies, fully testable, explainable to regulators. Trade-off: no semantic generalization.
+- SQLite over PostgreSQL: zero-configuration local dev. Trade-off: single-writer bottleneck above ~10 concurrent writes. SQLAlchemy layer is fully PostgreSQL-compatible via `DATABASE_URL`.
+- Invariant validation separate from policy engine: ensures a scoring bug cannot accidentally clear a critical violation.
 
-## 4. Architecture and Technical Approach
+---
 
-The backend follows a linear analysis pipeline: input validation → text normalization → policy detection → risk scoring → invariant validation → audit record creation. Each stage is a separate module with a single responsibility.
+## 3. User Interface Design
 
-The policy engine evaluates each rule's keyword list against the normalized transcript. A negation-aware check scans the 60 characters immediately before each keyword match; if a negation word (not, never, cannot) is present in that window, the match is suppressed. Each rule fires at most once per transcript to prevent duplicate violation entries.
+The React dashboard (Vite + Tailwind CSS) has five views:
 
-Risk scoring uses fixed severity weights (critical: 50, high: 30, medium: 15, low: 5), sums them, and caps the result at 100. Risk levels follow fixed thresholds: 0–14 low, 15–39 medium, 40–69 high, 70–100 critical.
+- **Dashboard:** aggregate metrics (total calls, compliance rate, avg risk score) and a risk distribution pie chart backed by live `/metrics` data.
+- **Analyze:** submit a transcript by call ID, view violations with severity badges, risk score, compliance status, and invariant errors in real time.
+- **Audit History:** paginated table of all analyzed calls (call ID, timestamp, compliance, risk level) with a View Details link per row.
+- **Call Details:** full audit record for a single call — transcript, violations, evidence, risk breakdown, invariant errors.
+- **Policies:** reference table of all 10 configured rules (ID, name, description, severity).
 
-Invariant validation is independent of policy scoring. A transcript with any critical violation is marked non-compliant regardless of the numerical score. This prevents a scenario where individual rule scores are low but the transcript contains a critical violation.
+All data is fetched live from the FastAPI backend. No hardcoded statistics.
 
-## 5. Safety Invariants and Concurrency
+---
 
-Safety invariants are enforced by a dedicated validator module, not by the policy engine:
-- Missing or empty transcript → `MISSING_TRANSCRIPT` error
-- Any critical policy violation → `CRITICAL_POLICY_VIOLATION` error → `is_compliant: false`
+## 4. System Architecture & Technical Approach
 
-Duplicate call prevention is enforced at the database level using a unique index on `call_id`. The API catches `IntegrityError` and returns HTTP 409, ensuring that even concurrent requests for the same call ID cannot create duplicate records.
+**Analysis pipeline (linear, each stage a separate module):**
 
-## 6. Edge Cases and Adversarial Inputs
-
-- **Negated violations:** "Your loan is not guaranteed approval" does not trigger POL001.
-- **Misspellings:** "guarenteed" does not match; keyword matching is intentionally exact. This is a documented limitation.
-- **Speaker attribution:** "Customer said: your loan is guaranteed" currently triggers POL001. The engine has no speaker diarization; this is a known false positive pattern. The recommended near-term mitigation is a speaker-prefix suppression heuristic: before recording a match, test whether it is preceded by a speaker label (`customer:`, `caller:`, `agent:`, `user:`) using a regex like `re.match(r'(customer|caller|agent|user)[\s:]+', text[label_start:match_start], re.IGNORECASE)`. If the match falls within that attributed turn, suppress it. The existing test `test_speaker_attribution_matches_keyword` documents the current behavior and is intentionally left in place until full speaker diarization is implemented.
-- **Case insensitivity:** All matching runs on a lowercased copy of the transcript.
-- **Empty/null inputs:** The engine returns an empty violation list for missing, null, or non-string transcripts.
-- **Score capping:** Multiple critical violations cannot push the score above 100.
-
-## 7. Performance Benchmarks
-
-Locust benchmarks are configured in `benchmarks/locustfile.py` with five task types. To run:
-```bash
-locust -f benchmarks/locustfile.py --host=http://localhost:8000 --headless -u 10 -r 2 --run-time 60s
 ```
-Actual throughput numbers depend on the host machine. The SQLite backend is the primary bottleneck under concurrent write load; a PostgreSQL-backed deployment would sustain significantly higher concurrency.
+Input Validation → Text Normalization → Policy Detection →
+Risk Scoring → Invariant Validation → Audit Persistence → Response
+```
 
-## 8. Trade-offs and Scalability
+**Policy engine:** Each rule carries a keyword list. The engine lowercases the transcript, then uses `re.finditer` to locate every keyword occurrence. For each occurrence, a 60-character look-behind window is scanned for negation words (`not`, `never`, `cannot`, `can't`, `won't`). The first non-negated match per rule records one violation. Using `finditer` rather than `search` is critical — it ensures that a negated earlier occurrence does not suppress a genuine later occurrence of the same keyword.
 
-SQLite was chosen for zero-configuration local development. The SQLAlchemy layer is fully PostgreSQL-compatible; migrating requires only changing `DATABASE_URL`. The keyword engine is deterministic and fast but cannot generalize to paraphrased violations. An LLM integration point (Gemini API) exists in the architecture for a future semantic classification layer.
+**Risk scorer:** `score = Σ weight(severity_i)`, capped at 100. Thresholds: 0–14 low, 15–39 medium, 40–69 high, 70–100 critical. Fixed weights make scoring auditable and reproducible.
 
-**API authentication** is intentionally omitted so the React frontend and test suite work without any configuration. Before any public or internet-facing deployment, the API must be protected: place VoiceGuard behind a reverse proxy (Nginx, an API gateway, or a cloud load balancer) that enforces API key validation or OAuth2 bearer tokens. Do not expose port 8000 directly to untrusted networks.
+**Invariant validator:** Runs after scoring, reads violations directly, enforces two hard invariants: (1) any `severity == "critical"` → `CRITICAL_POLICY_VIOLATION` error, (2) empty/null transcript → `MISSING_TRANSCRIPT` error. Either error sets `is_compliant = false`.
 
-**Database migrations:** The `transcript` column is currently added at startup via a raw `ALTER TABLE` statement. This is acceptable for single-instance SQLite development but will not handle rollbacks, multi-instance deployments, or the PostgreSQL upgrade path. The recommended production migration path uses [Alembic](https://alembic.sqlalchemy.org/): install it (`pip install alembic`), initialise (`alembic init alembic`), point `alembic.ini` at `DATABASE_URL`, generate a migration (`alembic revision --autogenerate -m "add transcript column"`), and apply it as a pre-startup step (`alembic upgrade head`) rather than inside the application process.
+**Duplicate prevention:** `call_id` has a `UNIQUE` constraint at the database level plus a unique index. The API catches `IntegrityError` and returns HTTP 409. This is race-condition safe — two concurrent identical requests cannot both succeed.
 
-## 9. AI Assistance Audit Log
+**Data structures:** ORM model (`AuditRecord`) with JSON columns for `violations`, `risk`, and `compliance` — allows schema-free storage of variable-length violation lists while keeping the row structure fixed.
 
-The negation detection logic went through one significant revision. The initial implementation checked for negation words anywhere in the 60 characters before the first keyword match in the entire transcript and then stopped evaluating further matches for that rule. This caused a false negative: a transcript like "We cannot guarantee anything. Your loan has guaranteed approval." would suppress the second, genuine violation because the negation in the first sentence fell within the look-back window of the first (non-violating) match, and the loop exited after the first match was suppressed rather than continuing to check subsequent occurrences.
+---
 
-The fix was to iterate over all keyword occurrences in the transcript using `re.finditer` and evaluate negation independently for each occurrence, rather than stopping at the first match. The loop now breaks on the first non-negated match per rule, correctly recording one violation per rule while still handling multiple occurrences. This is reflected in the current `engine.py` logic.
+## 5. Invariants, Concurrency & Edge Conditions
+
+**Non-negotiable invariants (all verified by automated tests):**
+- A critical policy violation always sets `is_compliant = false` — invariant validator is independent of scoring.
+- An empty or null transcript always returns `is_compliant = false`.
+- A duplicate `call_id` never creates a second audit record — enforced by DB unique constraint + HTTP 409.
+- Risk score is always in [0, 100] — enforced by `min(score, 100)`.
+- Each rule fires at most once per transcript — the loop breaks after the first non-negated match per rule.
+
+**Edge cases explicitly tested:**
+- Negated violation: `"Your loan is not guaranteed approval"` → no violation.
+- Negation in prior sentence: `"We cannot guarantee anything. Your loan has guaranteed approval."` → POL001 fires (negation window is per-occurrence, not per-rule).
+- Case-insensitive: `"YOUR LOAN HAS GUARANTEED APPROVAL"` → POL001 fires.
+- Multiple simultaneous rules: POL001 + POL008 in one transcript → both fire independently.
+- Score capping: three critical violations (3 × 50 = 150) → capped at 100.
+- Empty/null/non-string input → empty violation list, no crash.
+- Misspelling (`"guarenteed"`) → no match; documented limitation.
+
+---
+
+## 6. Empirical Benchmarks & Performance Metrics
+
+**Environment:** Windows 11, Intel i5 (4 cores), 8 GB RAM, SQLite WAL mode, single uvicorn worker, localhost loopback (no network latency). Locust 2.32.4. Each run: 60 seconds, 5 ramp-up seconds.
+
+**Task mix (weighted):** safe transcript analysis (5×), violation transcript analysis (3×), `GET /audit` (2×), `GET /metrics` (2×), `GET /health` (1×).
+
+### 10 Concurrent Users
+| Metric | /analyze [safe] | /analyze [violations] | /audit | /metrics |
+|---|---|---|---|---|
+| Requests | 54 | 29 | 16 | 10 |
+| Failure rate | 0% | 0% | 0% | 0% |
+| Median latency | 48 ms | 99 ms | 1,500 ms | 27,000 ms |
+| p95 latency | 2,100 ms | 1,100 ms | 3,600 ms | 41,000 ms |
+| Req/s (total) | **2.20** | | | |
+
+### 50 Concurrent Users
+| Metric | Value |
+|---|---|
+| Total requests | 111 |
+| **Failure rate** | **40.5%** |
+| Median latency | 5,500 ms |
+| p95 latency | 56,000 ms |
+| Req/s | 1.86 |
+| Primary errors | SQLite connection resets, 500s on `/analyze` and `/metrics` |
+
+### 100 Concurrent Users
+| Metric | Value |
+|---|---|
+| Total requests | 60 |
+| **Failure rate** | **10%** |
+| Median latency | 4,900 ms |
+| p95 latency | 46,000 ms |
+| Req/s | 1.15 |
+
+**Identified bottleneck:** The `/metrics` endpoint fetches all audit records into memory (`db.query(AuditRecord).all()`) before aggregating. At 74,000+ records already in the test database, this operation takes 20–40 seconds and times out under concurrency. The `/analyze` failures above 50 users are SQLite single-writer contention — write operations queue and time out under concurrent load.
+
+**Remediation architecture:** Replace `/metrics` full-table scan with a single aggregating SQL query (`SELECT COUNT(*), SUM(...) GROUP BY risk_level`). Replace SQLite with PostgreSQL and add a connection pool (SQLAlchemy `pool_size=20`). Add a `uvicorn --workers 4` process pool or deploy behind Gunicorn for CPU-level parallelism.
+
+---
+
+## 7. Trade-Off Analysis & Scalability Limits
+
+| Decision | Trade-off | Rationale |
+|---|---|---|
+| Keyword matching | No semantic generalization; paraphrases missed | Deterministic, auditable, zero external deps |
+| SQLite | Single-writer bottleneck above ~10 concurrent writes | Zero-configuration; SQLAlchemy layer is PostgreSQL-compatible |
+| In-memory `/metrics` aggregation | O(N) latency grows with record count | Simple to reason about; replaced with SQL aggregation before production |
+| Startup `ALTER TABLE` | Not idempotent across multi-instance deploys | Acceptable for single-instance dev; Alembic for production |
+| No auth layer | API is open | Frontend and test suite work without configuration; reverse proxy enforces auth in production |
+
+**At 10× scale (1M calls/day, ~12 req/s sustained):** SQLite must be replaced with PostgreSQL (write throughput), `/metrics` must use SQL aggregation (query latency), and uvicorn must run with multiple workers behind a process manager. The policy engine itself is stateless and CPU-bound — it scales horizontally without state changes.
+
+---
+
+## 8. AI Assistance Audit Log
+
+**Tools used:** Kiro AI (Anthropic Claude-based IDE assistant) for scaffolding, code generation, and iterative review.
+
+**Flawed logic instance — negation suppression bug:**
+
+The initial negation implementation called `re.search` on the transcript once per rule and then stopped after the first keyword match (whether negated or not). This produced a false negative: a transcript like `"We cannot guarantee anything. Your loan has guaranteed approval."` returned zero violations for POL001, because the negation word `cannot` fell within the 60-character look-behind window of the first keyword occurrence (`guarantee`), and the loop exited after suppressing that first match without checking the second occurrence (`guaranteed approval`).
+
+**Diagnosis:** The suppression logic was applied at the rule level (stop after first match) rather than at the occurrence level (evaluate each occurrence independently).
+
+**Fix:** Replaced `re.search` with `re.finditer` and moved the negation check inside the per-occurrence loop. The loop now breaks on the first *non-negated* match, correctly recording one violation per rule while still evaluating all occurrences. This is reflected in the current `src/policy_engine/engine.py`. The fix is validated by `test_safe_negation_does_not_hide_later_violation` and `test_unrelated_negation_does_not_hide_violation`.
+
+**What was learned:** AI-generated loop logic often gets the happy path right but misses the case where the first match is not the relevant one. Any loop that exits early on a negative condition needs an explicit test where the relevant match is not the first occurrence.

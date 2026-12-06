@@ -1,0 +1,4 @@
+Method,Name,Error,Occurrences
+GET,/metrics,HTTPError('500 Server Error: Internal Server Error for url: /metrics'),2
+POST,/analyze [safe],HTTPError('500 Server Error: Internal Server Error for url: /analyze [safe]'),1
+POST,/analyze [violations],HTTPError('500 Server Error: Internal Server Error for url: /analyze [violations]'),3

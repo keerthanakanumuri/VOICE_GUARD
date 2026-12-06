@@ -1,0 +1,6 @@
+Method,Name,Error,Occurrences
+POST,/analyze [violations],"ConnectionResetError(10054, 'An existing connection was forcibly closed by the remote host', None, 10054, None)",1
+GET,/metrics,HTTPError('500 Server Error: Internal Server Error for url: /metrics'),3
+POST,/analyze [safe],HTTPError('500 Server Error: Internal Server Error for url: /analyze [safe]'),8
+GET,/audit,HTTPError('500 Server Error: Internal Server Error for url: /audit'),3
+POST,/analyze [violations],HTTPError('500 Server Error: Internal Server Error for url: /analyze [violations]'),6
