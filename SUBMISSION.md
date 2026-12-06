@@ -3,7 +3,7 @@
 **Candidate Name:** Keerthana Kanumuri
 **Institution & Roll Identifier:** VIT AP University | 23BCE7785
 **GitHub Repository Link:** https://github.com/keerthanakanumuri/VOICE_GUARD
-**Target Commit Hash:** [TO BE UPDATED AFTER FINAL PUSH]
+**Target Commit Hash:** 630a9f060249d83dcb49caca6e4a92c6f0c01026
 
 ---
 
