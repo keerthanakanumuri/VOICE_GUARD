@@ -38,7 +38,6 @@ AI voice agents in regulated industries (banking, lending, insurance) operate at
 ## 3. User Interface Design
 
 The React dashboard (Vite + Tailwind CSS) has five views:
-
 - **Dashboard:** aggregate metrics (total calls, compliance rate, avg risk score) and a risk distribution pie chart backed by live `/metrics` data.
 - **Analyze:** submit a transcript by call ID, view violations with severity badges, risk score, compliance status, and invariant errors in real time.
 - **Audit History:** paginated table of all analyzed calls (call ID, timestamp, compliance, risk level) with a View Details link per row.
@@ -97,6 +96,7 @@ Risk Scoring → Invariant Validation → Audit Persistence → Response
 **Task mix (weighted):** safe transcript analysis (5×), violation transcript analysis (3×), `GET /audit` (2×), `GET /metrics` (2×), `GET /health` (1×).
 
 ### 10 Concurrent Users
+
 | Metric | /analyze [safe] | /analyze [violations] | /audit | /metrics |
 |---|---|---|---|---|
 | Requests | 54 | 29 | 16 | 10 |
@@ -106,6 +106,7 @@ Risk Scoring → Invariant Validation → Audit Persistence → Response
 | Req/s (total) | **2.20** | | | |
 
 ### 50 Concurrent Users
+
 | Metric | Value |
 |---|---|
 | Total requests | 111 |
@@ -116,6 +117,7 @@ Risk Scoring → Invariant Validation → Audit Persistence → Response
 | Primary errors | SQLite connection resets, 500s on `/analyze` and `/metrics` |
 
 ### 100 Concurrent Users
+
 | Metric | Value |
 |---|---|
 | Total requests | 60 |
@@ -124,9 +126,9 @@ Risk Scoring → Invariant Validation → Audit Persistence → Response
 | p95 latency | 46,000 ms |
 | Req/s | 1.15 |
 
-**Identified bottleneck:** The `/metrics` endpoint fetches all audit records into memory (`db.query(AuditRecord).all()`) before aggregating. At 74,000+ records already in the test database, this operation takes 20–40 seconds and times out under concurrency. The `/analyze` failures above 50 users are SQLite single-writer contention — write operations queue and time out under concurrent load.
+**Identified bottleneck:** The `/metrics` endpoint fetches all audit records into memory (`db.query(AuditRecord).all()`) before aggregating. At 74,000+ records in the test database, this operation takes 20–40 seconds and times out under concurrency. The `/analyze` failures above 50 users are SQLite single-writer contention.
 
-**Remediation architecture:** Replace `/metrics` full-table scan with a single aggregating SQL query (`SELECT COUNT(*), SUM(...) GROUP BY risk_level`). Replace SQLite with PostgreSQL and add a connection pool (SQLAlchemy `pool_size=20`). Add a `uvicorn --workers 4` process pool or deploy behind Gunicorn for CPU-level parallelism.
+**Remediation architecture:** Replace `/metrics` full-table scan with a single aggregating SQL query. Replace SQLite with PostgreSQL and add a connection pool (`pool_size=20`). Add `uvicorn --workers 4` or deploy behind Gunicorn.
 
 ---
 
@@ -140,7 +142,7 @@ Risk Scoring → Invariant Validation → Audit Persistence → Response
 | Startup `ALTER TABLE` | Not idempotent across multi-instance deploys | Acceptable for single-instance dev; Alembic for production |
 | No auth layer | API is open | Frontend and test suite work without configuration; reverse proxy enforces auth in production |
 
-**At 10× scale (1M calls/day, ~12 req/s sustained):** SQLite must be replaced with PostgreSQL (write throughput), `/metrics` must use SQL aggregation (query latency), and uvicorn must run with multiple workers behind a process manager. The policy engine itself is stateless and CPU-bound — it scales horizontally without state changes.
+**At 10× scale (1M calls/day):** SQLite must be replaced with PostgreSQL, `/metrics` must use SQL aggregation, and uvicorn must run with multiple workers. The policy engine is stateless and CPU-bound — it scales horizontally without state changes.
 
 ---
 
